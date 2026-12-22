@@ -1,57 +1,90 @@
 import {useEffect,useState} from "react";
 
-const key="reading-tracker-books";
-const accountKey="reading-tracker-accounts";
-const currentKey="reading-tracker-current-account";
+const key="reading-tracker-books",accountKey="reading-tracker-accounts",currentKey="reading-tracker-current-account";
 const num=(v,min,max=Infinity)=>Math.min(Math.max(Math.trunc(Number(v)||0),min),max);
-const hash=async password=>{
-	const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(password));
-	return [...new Uint8Array(bytes)].map(b=>b.toString(16).padStart(2,"0")).join("");
+const styles={
+	body:{fontFamily:"system-ui, sans-serif",margin:0,minHeight:"100vh",background:"linear-gradient(135deg, #f7f4ec 0%, #edf5f1 100%)",color:"#26352f"},
+	main:{maxWidth:980,margin:"auto",padding:"1.25rem"},header:{position:"relative",overflow:"hidden",display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:"1.25rem",padding:"1.25rem 1.5rem",borderRadius:"18px",background:"#244a3a",color:"#fff"},
+	headerTitle:{position:"relative",zIndex:1,margin:0,fontFamily:'Georgia, "Times New Roman", serif',fontSize:"clamp(1.8rem, 5vw, 3rem)",lineHeight:1},
+	headerShape:{position:"absolute",right:"18%",top:"-42px",width:"90px",height:"90px",borderRadius:"50%",background:"#e8a857",opacity:.9},headerShapeSmall:{position:"absolute",right:"7%",bottom:"-28px",width:"75px",height:"75px",transform:"rotate(45deg)",borderRadius:"12px",background:"#75a99a"},
+	card:{marginBottom:"1.25rem",padding:"1.25rem",border:"1px solid #dde6df",borderRadius:"16px",background:"#fff",boxShadow:"0 8px 24px rgba(38,53,47,.08)"},accountCard:{maxWidth:520,margin:"2rem auto"},
+	form:{display:"flex",flexWrap:"wrap",gap:".65rem",alignItems:"center",marginBottom:".75rem"},
+	row:{display:"flex",flexWrap:"wrap",gap:".65rem",alignItems:"center",marginBottom:".75rem",padding:".85rem",borderLeft:"5px solid #e8a857",borderRadius:"10px",background:"#f8faf7"},
+	titleSearch:{position:"relative"},suggestions:{position:"absolute",zIndex:5,top:"100%",left:0,right:0,margin:".25rem 0 0",padding:".35rem",listStyle:"none",border:"1px solid #d7e0da",borderRadius:"10px",background:"#fff",boxShadow:"0 8px 20px rgba(38,53,47,.14)",maxHeight:"220px",overflowY:"auto"},
+	suggestionButton:{width:"100%",textAlign:"left",padding:".55rem .65rem",border:0,borderRadius:"7px",background:"transparent",color:"#26352f",cursor:"pointer"},
+	sectionHeader:{display:"flex",alignItems:"center",gap:".65rem",margin:"0 0 1rem",color:"#244a3a"},sectionAccent:{flex:"0 0 28px",width:"28px",height:"12px",borderRadius:"999px",background:"linear-gradient(90deg,#e8a857 0 55%,#75a99a 55%)"},
+	input:{font:"inherit",padding:".55rem .7rem",border:"1px solid #bfcac3",borderRadius:"8px",background:"#fff",color:"#26352f"},numberInput:{width:"5.5rem"},
+	button:{font:"inherit",fontWeight:700,padding:".55rem .8rem",border:0,borderRadius:"999px",background:"#244a3a",color:"#fff",cursor:"pointer"},
+	secondaryButton:{font:"inherit",padding:".45rem .75rem",border:"1px solid #244a3a",borderRadius:"999px",background:"transparent",color:"#244a3a",cursor:"pointer"},
+	profile:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:"1.25rem",padding:".75rem 1rem",borderRadius:"12px",background:"#e7f0eb",color:"#244a3a"},
 };
+const hash=async password=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(password)))].map(b=>b.toString(16).padStart(2,"0")).join("");
 
 export default function BookKeep(){
-	const [accounts,setAccounts]=useState(()=>{try{return JSON.parse(localStorage.getItem(accountKey)||"[]")}catch{return[]}});
-	const [account,setAccount]=useState(()=>localStorage.getItem(currentKey)||"");
-	const [accountMode,setAccountMode]=useState("create");
-	const [name,setName]=useState("");
-	const [email,setEmail]=useState("");
-	const [password,setPassword]=useState("");
-	const [accountError,setAccountError]=useState("");
+	const [accounts,setAccounts]=useState(()=>{try{return JSON.parse(localStorage.getItem(accountKey)||"[]")}catch{return[]}}),
+		[account,setAccount]=useState(()=>localStorage.getItem(currentKey)||""),
+		[accountMode,setAccountMode]=useState("create"),
+		[name,setName]=useState(""),[email,setEmail]=useState(""),[password,setPassword]=useState(""),
+		[accountError,setAccountError]=useState("");
 	const [books,setBooks]=useState(()=>{
 		try{
 			const saved=JSON.parse(localStorage.getItem(key)||"[]");
 			return Array.isArray(saved)?saved.map(b=>({...b,totalPages:num(b.totalPages,1),pagesRead:num(b.pagesRead??b.progress,0,num(b.totalPages,1))})):[];
 		}catch{return[]}
 	});
-    st [title,setTitle]=useState("");
-	const [read,setRead]=useState(0);
-	const [total,setTotal]=useState(1);
+	const [title,setTitle]=useState(""),[selectedAuthor,setSelectedAuthor]=useState(""),
+		[read,setRead]=useState(0),[total,setTotal]=useState(1),
+		[titleSuggestions,setTitleSuggestions]=useState([]),[suggestionsError,setSuggestionsError]=useState(""),
+		[titleError,setTitleError]=useState("");
 
 	useEffect(()=>localStorage.setItem(key,JSON.stringify(books)),[books]);
 	useEffect(()=>localStorage.setItem(accountKey,JSON.stringify(accounts)),[accounts]);
 	useEffect(()=>{account?localStorage.setItem(currentKey,account):localStorage.removeItem(currentKey)},[account]);
+	useEffect(()=>{
+		const query=title.trim();
+		if(query.length<2){setTitleSuggestions([]);setSuggestionsError("");return}
+
+		const controller=new AbortController();
+		const timeout=setTimeout(async()=>{
+			try{
+				const response=await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=6&fields=key,title,author_name,number_of_pages_median`,{signal:controller.signal});
+				if(!response.ok)throw new Error(`Book search failed (${response.status}).`);
+				const data=await response.json(),savedTitles=new Set(books.map(b=>b.title.trim().toLowerCase())),seenTitles=new Set();
+				const uniqueDocs=Array.isArray(data.docs)?data.docs.filter(book=>{
+					const normalized=book.title?.trim().toLowerCase();
+					if(!normalized||savedTitles.has(normalized)||seenTitles.has(normalized))return false;
+					seenTitles.add(normalized);return true;
+				}):[];
+				setTitleSuggestions(uniqueDocs);
+				setSuggestionsError("");
+			}catch(error){
+				if(error instanceof Error&&error.name==="AbortError")return;
+				setTitleSuggestions([]);
+				setSuggestionsError("Book suggestions could not be loaded.");
+			}
+		},300);
+
+		return()=>{clearTimeout(timeout);controller.abort()};
+	},[title,books]);
+	useEffect(()=>{
+		const previous={};
+		for(const property of Object.keys(styles.body)){previous[property]=document.body.style[property];document.body.style[property]=styles.body[property]}
+		return()=>{
+			for(const property of Object.keys(styles.body))document.body.style[property]=previous[property];
+		};
+	},[]);
 
 	const submitAccount=async e=>{
 		e.preventDefault();
 		setAccountError("");
 		const cleanEmail=email.trim().toLowerCase();
-		if(!cleanEmail||password.length<6){
-			setAccountError("Enter an email and a password of at least 6 characters.");
-			return;
-		}
+		if(!cleanEmail||password.length<6){setAccountError("Enter an email and a password of at least 6 characters.");return}
 		const digest=await hash(password);
 		if(accountMode==="create"){
-			if(!name.trim()){
-				setAccountError("Enter a name.");
-				return;
-			}
-			if(accounts.some(a=>a.email===cleanEmail)){
-				setAccountError("An account with that email already exists.");
-				return;
-			}
+			if(!name.trim()){setAccountError("Enter a name.");return}
+			if(accounts.some(a=>a.email===cleanEmail)){setAccountError("An account with that email already exists.");return}
 			const newAccount={id:String(Date.now()+Math.random()),name:name.trim(),email:cleanEmail,password:digest};
-			setAccounts(a=>[...a,newAccount]);
-			setAccount(newAccount.id);
+			setAccounts(a=>[...a,newAccount]);setAccount(newAccount.id);
 		}else{
 			const found=accounts.find(a=>a.email===cleanEmail&&a.password===digest);
 			if(!found){setAccountError("Email or password is incorrect.");return}
@@ -62,28 +95,36 @@ export default function BookKeep(){
 
 	const add=e=>{
 		e.preventDefault();
-		if(!title.trim())return;
+		const cleanTitle=title.trim();
+		if(!cleanTitle){setTitleError("Enter a book title.");return}
+		if(books.some(b=>b.title.trim().toLowerCase()===cleanTitle.toLowerCase())){setTitleError("That book is already in your list.");return}
 		const t=num(total,1),r=num(read,0,t);
-		setBooks(b=>[...b,{id:Date.now()+Math.random(),title:title.trim(),pagesRead:r,totalPages:t}]);
-		setTitle("");setRead(0);setTotal(1);
+		setBooks(b=>[...b,{id:Date.now()+Math.random(),title:cleanTitle,author:selectedAuthor,pagesRead:r,totalPages:t}]);
+		setTitle("");setSelectedAuthor("");setRead(0);setTotal(1);setTitleError("");
 	};
-	const edit=(id,field,value)=>{
-		setBooks(bs=>bs.map(b=>{
-			if(b.id!==id)return b;
-			if(field==="totalPages"){
-				const t=num(value,1);
-				return{...b,totalPages:t,pagesRead:Math.min(b.pagesRead,t)};
-}
-			return{...b,pagesRead:num(value,0,b.totalPages)};
-		}));
-	};
-	const addFromApi=r=>setBooks(bs=>bs.some(b=>b.sourceKey===r.key)?bs:[...bs,{id:Date.now()+Math.random(),sourceKey:r.key,title:r.title,pagesRead:0,totalPages:num(r.number_of_pages_median,1)}]);
-
+	const edit=(id,field,value)=>setBooks(bs=>bs.map(b=>{
+		if(b.id!==id)return b;
+		if(field==="totalPages"){const t=num(value,1);return{...b,totalPages:t,pagesRead:Math.min(b.pagesRead,t)}}
+		return{...b,pagesRead:num(value,0,b.totalPages)};
+	}));
 	const user=accounts.find(a=>a.id===account);
 	const creating=accountMode==="create";
 
 	return(
-		<main>
-			<style>{css}</style>
-			<h1>Reading Tracker</h1>
+		<main style={styles.main}>
+			<header style={styles.header}>
+				<h1 style={styles.headerTitle}>Reading Tracker</h1>
+				<div aria-hidden="true" style={styles.headerShape}/><div aria-hidden="true" style={styles.headerShapeSmall}/>
+			</header>
 			{!user?(
+				<section style={{...styles.card,...styles.accountCard}}>
+					<h2 style={styles.sectionHeader}><span aria-hidden="true" style={styles.sectionAccent}/>{creating?"Create account":"Log in"}</h2>
+					<form onSubmit={submitAccount} style={styles.form}>
+						{creating&&<input style={styles.input} aria-label="Name" placeholder="Name" value={name} onChange={e=>setName(e.target.value)}/>}
+						<input style={styles.input} aria-label="Email" type="email" placeholder="Email" value={email} onChange={e=>setEmail(e.target.value)}/>
+						<input style={styles.input} aria-label="Password" type="password" placeholder="Password" value={password} onChange={e=>setPassword(e.target.value)}/>
+						<button style={styles.button}>{creating?"Create account":"Log in"}</button>
+					</form>
+					{accountError&&<p role="alert">{accountError}</p>}
+					<button style={styles.secondaryButton} type="button" onClick={()=>{setAccountMode(creating?"login":"create");setAccountError("")}}>{creating?"I already have an account":"Create a new account"}</button>
+				</section>
