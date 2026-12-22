@@ -158,3 +158,26 @@ export default function BookKeep(){
 											</ul>
 										)}
 									</>
+								)}
+							</label>
+							<label>Pages read <input style={{...styles.input,...styles.numberInput}} type="number" min="0" value={read} onChange={e=>setRead(e.target.value)}/></label>
+							<label>Total pages <input style={{...styles.input,...styles.numberInput}} type="number" min="1" value={total} onChange={e=>setTotal(e.target.value)}/></label>
+							<button style={styles.button}>Add book</button>
+						</form>
+						{!books.length&&<p>No books yet. Add one above.</p>}
+						{books.map(b=>{
+							const totalPages=num(b.totalPages,1),pagesRead=num(b.pagesRead,0,totalPages);
+							return <div style={styles.row} key={b.id}>
+								<strong>{b.title}{b.author&&<span style={{fontWeight:400,color:"#64756c"}}> · {b.author}</span>}</strong>
+								<label>Read <input style={{...styles.input,...styles.numberInput}} type="number" min="0" max={totalPages} value={b.pagesRead} onChange={e=>edit(b.id,"pagesRead",e.target.value)}/></label>
+								<label>of <input style={{...styles.input,...styles.numberInput}} type="number" min="1" value={b.totalPages} onChange={e=>edit(b.id,"totalPages",e.target.value)}/></label>
+								<progress value={pagesRead} max={totalPages}/><span>{Math.round(pagesRead/totalPages*100)}%</span>
+								<button style={styles.button} type="button" onClick={()=>setBooks(bs=>bs.filter(x=>x.id!==b.id))}>Remove</button>
+							</div>;
+						})}
+					</section>
+				</>
+			)}
+		</main>
+	);
+}
