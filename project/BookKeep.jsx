@@ -29,11 +29,11 @@ export default function BookKeep(){
 	const [books,setBooks]=useState(()=>{
 		try{
 			const saved=JSON.parse(localStorage.getItem(key)||"[]");
-			return Array.isArray(saved)?saved.map(b=>({...b,totalPages:num(b.totalPages,1),pagesRead:num(b.pagesRead??b.progress,0,num(b.totalPages,1))})):[];
+			return Array.isArray(saved)?saved.map(b=>({...b,totalPages:b.totalPages===""?"":num(b.totalPages,1),pagesRead:(b.pagesRead??b.progress)===""?"":num(b.pagesRead??b.progress,0,num(b.totalPages,1))})):[];
 		}catch{return[]}
 	});
 	const [title,setTitle]=useState(""),[selectedAuthor,setSelectedAuthor]=useState(""),
-		[read,setRead]=useState(0),[total,setTotal]=useState(1),
+		[read,setRead]=useState("0"),[total,setTotal]=useState("1"),
 		[titleSuggestions,setTitleSuggestions]=useState([]),[suggestionsError,setSuggestionsError]=useState(""),
 		[titleError,setTitleError]=useState("");
 
@@ -100,12 +100,16 @@ export default function BookKeep(){
 		if(books.some(b=>b.title.trim().toLowerCase()===cleanTitle.toLowerCase())){setTitleError("That book is already in your list.");return}
 		const t=num(total,1),r=num(read,0,t);
 		setBooks(b=>[...b,{id:Date.now()+Math.random(),title:cleanTitle,author:selectedAuthor,pagesRead:r,totalPages:t}]);
-		setTitle("");setSelectedAuthor("");setRead(0);setTotal(1);setTitleError("");
+		setTitle("");setSelectedAuthor("");setRead("0");setTotal("1");setTitleError("");
 	};
 	const edit=(id,field,value)=>setBooks(bs=>bs.map(b=>{
 		if(b.id!==id)return b;
-		if(field==="totalPages"){const t=num(value,1);return{...b,totalPages:t,pagesRead:Math.min(b.pagesRead,t)}}
-		return{...b,pagesRead:num(value,0,b.totalPages)};
+		if(field==="totalPages"){
+			if(value==="")return{...b,totalPages:""};
+			const t=num(value,1);
+			return{...b,totalPages:t,pagesRead:b.pagesRead===""?"":Math.min(num(b.pagesRead,0),t)};
+		}
+		return{...b,pagesRead:value===""?"":num(value,0,num(b.totalPages,1))};
 	}));
 	const user=accounts.find(a=>a.id===account);
 	const creating=accountMode==="create";
@@ -128,3 +132,29 @@ export default function BookKeep(){
 					{accountError&&<p role="alert">{accountError}</p>}
 					<button style={styles.secondaryButton} type="button" onClick={()=>{setAccountMode(creating?"login":"create");setAccountError("")}}>{creating?"I already have an account":"Create a new account"}</button>
 				</section>
+			):(
+				<>
+					<div style={styles.profile}>
+						<strong>Signed in as {user.name}</strong>
+						<button style={styles.secondaryButton} type="button" onClick={()=>setAccount("")}>Log out</button>
+					</div>
+					<section style={styles.card}>
+						<h2 style={styles.sectionHeader}><span aria-hidden="true" style={styles.sectionAccent}/>My books</h2>
+						<form onSubmit={add} style={styles.form}>
+							<label style={styles.titleSearch}>
+								Title
+								<input style={{...styles.input,display:"block",marginTop:".25rem",minWidth:"230px"}} value={title} onChange={e=>{setTitle(e.target.value);setSelectedAuthor("");setTitleError("")}} placeholder="Search by title" autoComplete="off"/>
+								{titleError&&<p role="alert" style={{margin:".35rem 0 0",color:"#a33a32"}}>{titleError}</p>}
+								{(titleSuggestions.length>0||suggestionsError)&&(
+									<>
+										{suggestionsError&&<p role="alert">{suggestionsError}</p>}
+										{titleSuggestions.length>0&&(
+											<ul style={styles.suggestions}>
+												{titleSuggestions.map(book=><li key={book.key}>
+													<button type="button" style={styles.suggestionButton} onClick={()=>{setTitle(book.title);setSelectedAuthor(Array.isArray(book.author_name)?book.author_name.join(", "):"");setTotal(String(num(book.number_of_pages_median,1)));setTitleSuggestions([])}}>
+														{book.title}{Array.isArray(book.author_name)&&book.author_name.length>0&&<span style={{color:"#64756c"}}> · {book.author_name.join(", ")}</span>}
+													</button>
+												</li>)}
+											</ul>
+										)}
+									</>
